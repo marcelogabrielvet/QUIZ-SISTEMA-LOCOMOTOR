@@ -67,6 +67,11 @@
   .res .g{color:var(--muted);display:block;margin-top:2px}
   .center{text-align:center;color:var(--muted)}
   .hidden{display:none}
+  .lib{margin-top:22px;font-size:13px;color:var(--muted)}
+  .lib a{color:var(--muted);text-decoration:underline;cursor:pointer}
+  .lib .row{display:flex;gap:8px;margin-top:10px}
+  .lib input{flex:1;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;font:inherit;text-transform:uppercase}
+  .lib button{padding:10px 16px;border:0;border-radius:10px;background:var(--navy);color:#fff;font:600 14px Poppins,sans-serif;cursor:pointer}
   footer{text-align:center;color:var(--muted);font-size:13px;padding-bottom:30px}
 </style>
 </head>
@@ -116,10 +121,7 @@
       <div class="big" id="r-nota"></div>
       <div class="hint" id="r-acertos"></div>
       <div class="saved">✓ Nota registrada para o professor</div>
-      <div id="r-segunda" class="hidden" style="margin-top:18px">
-        <p class="hint" style="margin:0">Teve problema de internet? Você ainda pode fazer <b>1 nova tentativa</b>. As duas ficam registradas para o professor.</p>
-        <button class="main" id="btn-segunda2" style="margin-top:10px">Fazer 2ª tentativa</button>
-      </div>
+      <div class="lib hidden" id="r-lib"></div>
     </div>
   </section>
 
@@ -130,12 +132,9 @@
 
   <section id="tela-bloqueado" class="card center hidden">
     <h2>Acesso encerrado</h2>
-    <p id="b-msg">Você já realizou este quiz neste aparelho. Não é possível responder novamente.</p>
+    <p id="b-msg">Você já realizou este quiz neste aparelho.</p>
     <div class="big" id="b-nota" style="font:800 48px/1 Poppins,sans-serif;color:var(--navy);margin:14px 0 4px"></div>
-    <div id="b-segunda" class="hidden">
-      <p style="margin-top:14px">Teve problema de internet ou de conexão? Você ainda tem <b>1 nova tentativa</b>. As duas tentativas ficam registradas para o professor.</p>
-      <button class="main" id="btn-segunda">Fazer 2ª tentativa</button>
-    </div>
+    <div class="lib hidden" id="b-lib"></div>
   </section>
 </main>
 <footer>UNINASSAU · Semiologia Veterinária · M.V. Pós-Grad. Marcelo Gabriel</footer>
@@ -190,8 +189,8 @@
       var usadas = feito.tentativas || 1;
       $('b-nota').textContent = feito.nota != null ? fmt(feito.nota) + ' / ' + fmt(feito.max) : '';
       if (feito.saiu) $('b-msg').textContent = 'Você saiu da página durante o quiz e a tentativa foi encerrada. Suas respostas até aquele momento foram registradas.';
-      else $('b-msg').textContent = usadas >= MAX_TENT ? 'Você já usou as ' + MAX_TENT + ' tentativas deste quiz neste aparelho. Não é possível responder novamente.' : 'Sua tentativa foi registrada.';
-      $('b-segunda').classList.toggle('hidden', usadas >= MAX_TENT);
+      else $('b-msg').textContent = 'Você já realizou este quiz neste aparelho. Sua resposta foi registrada.';
+      montarLiberacao('b-lib', usadas);
       return show('tela-bloqueado');
     }
     montarIdentificacao();
@@ -207,8 +206,7 @@
       '<li>Você terá <b>'+q.tempo+' segundos por questão</b>. Ao acabar o tempo, a próxima abre sozinha.</li>'+
       '<li>Não é possível voltar a uma questão anterior. Questão sem resposta conta como errada.</li>'+
       '<li><b>Não saia desta página</b> (trocar de aba, abrir outro aplicativo, minimizar ou recarregar). Se sair, a tentativa é <b>finalizada na hora</b> e enviada com as respostas dadas até ali.</li>'+
-      '<li>Você tem até <b>'+MAX_TENT+' tentativas</b> (use a 2ª só se tiver problema de internet). As duas ficam registradas para o professor.</li>'+
-      (tentativaAtual() > 1 ? '<li><b>Esta é a sua 2ª e última tentativa.</b></li>' : '');
+      (tentativaAtual() > 1 ? '<li><b>Tentativa liberada pelo professor.</b></li>' : '');
     try { var s = JSON.parse(localStorage.getItem('quizLocomotor_id')||'{}'); if (s.nome) $('nome').value = s.nome; } catch(e){}
     var f = lerFeito();
     if (f && f.turma){ var r = document.querySelector('input[name=turma][value="'+f.turma+'"]'); if (r) r.checked = true; }
@@ -222,7 +220,7 @@
     if (nome.split(' ').length < 2 || nome.length < 5) return $('err-id').textContent = 'Digite seu nome completo (nome e sobrenome).';
     if (!t) return $('err-id').textContent = 'Selecione sua turma: Manhã ou Noite.';
     $('err-id').textContent = '';
-    aluno = { nome: nome, turma: t.value, tentativa: tentativaAtual(), envioId: Date.now().toString(36) + Math.random().toString(36).slice(2) };
+    aluno = { nome: nome, turma: t.value, tentativa: tentativaAtual(), codigo: codigoLib, envioId: Date.now().toString(36) + Math.random().toString(36).slice(2) };
     try { localStorage.setItem('quizLocomotor_id', JSON.stringify({nome:nome})); } catch(e){}
     $('q-nome').textContent = nome; $('q-turma').textContent = t.value;
     iniciar();
@@ -232,10 +230,33 @@
   var MAX_TENT = 2;
   function lerFeito(){ try { return JSON.parse(localStorage.getItem(DONE)||'null'); } catch(e){ return null; } }
   function tentativaAtual(){ var f = lerFeito(); return f ? (f.tentativas || 1) + 1 : 1; }
-  $('btn-segunda2').onclick = function(){ montarIdentificacao(); };
-  $('btn-segunda').onclick = function(){
-    montarIdentificacao();
-  };
+  var codigoLib = '';
+  // Liberação discreta: aparece só como "problema técnico" e exige o código do professor
+  function montarLiberacao(alvo, usadas){
+    var el = $(alvo);
+    if (usadas >= MAX_TENT){ el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = '<a data-x="abrir">Teve algum problema técnico?</a>'+
+      '<div class="hidden" data-x="caixa"><div style="margin-top:8px">Informe o código fornecido pelo professor.</div>'+
+      '<div class="row"><input type="text" maxlength="20" autocomplete="off" placeholder="Código"><button type="button">Confirmar</button></div>'+
+      '<div class="err"></div></div>';
+    el.classList.remove('hidden');
+    var caixa = el.querySelector('[data-x=caixa]'), inp = el.querySelector('input'), btn = el.querySelector('button'), err = el.querySelector('.err');
+    el.querySelector('[data-x=abrir]').onclick = function(){ caixa.classList.toggle('hidden'); inp.focus(); };
+    btn.onclick = function(){
+      var c = inp.value.replace(/\s+/g,'').toUpperCase();
+      if (!c) return err.textContent = 'Digite o código.';
+      btn.disabled = true; err.textContent = '';
+      validarCodigo(c).then(function(ok){
+        btn.disabled = false;
+        if (!ok) return err.textContent = 'Código inválido. Procure o professor.';
+        codigoLib = c; montarIdentificacao();
+      }).catch(function(e){ btn.disabled = false; err.textContent = 'Não foi possível verificar: ' + e; });
+    };
+  }
+  function validarCodigo(c){
+    if (window.MOCK) return Promise.resolve(window.MOCK.validarCodigo(c));
+    return fetch(API_URL + '?acao=codigo&cod=' + encodeURIComponent(c)).then(function(r){ return r.json(); }).then(function(d){ return !!d.ok; });
+  }
   var KEY = 'quizLocomotor_prog', DONE = 'quizLocomotor_feito', idx = 0, deadline = 0, tick = null, enviando = false;
   function salvarProg(){ try { localStorage.setItem(KEY, JSON.stringify({aluno:aluno, respostas:respostas, idx:idx, deadline:deadline, motivo:motivoSaida})); } catch(e){} }
   var motivoSaida = '';
@@ -312,7 +333,7 @@
     $('timer').classList.add('hidden');
     $('questao').innerHTML = '<p class="center" style="margin:8px 0">Enviando suas respostas…</p>';
     $('btn-prox').disabled = true; $('btn-prox').textContent = 'Enviando…'; $('err-quiz').textContent = '';
-    server('enviarRespostas', { nome: aluno.nome, turma: aluno.turma, respostas: respostas, motivo: motivoSaida, envioId: aluno.envioId, tentativa: aluno.tentativa || 1 })
+    server('enviarRespostas', { nome: aluno.nome, turma: aluno.turma, respostas: respostas, motivo: motivoSaida, envioId: aluno.envioId, tentativa: aluno.tentativa || 1, codigo: aluno.codigo || '' })
       .then(function(r){ limparProg(); try { localStorage.setItem(DONE, JSON.stringify({nota:r.nota, max:r.notaMaxima, saiu:!!r.motivo, tentativas: aluno.tentativa || 1, turma: aluno.turma})); } catch(e){} mostrarResultado(r); })
       .catch(function(e){
         enviando = false;
@@ -329,7 +350,7 @@
     $('r-aviso').textContent = r.motivo ? 'Tentativa encerrada porque você saiu da página durante o quiz. As questões seguintes foram consideradas sem resposta.' : '';
     $('r-nota').innerHTML = esc(fmt(r.nota)) + '<small> / ' + esc(fmt(r.notaMaxima)) + '</small>';
     $('r-acertos').textContent = r.acertos + ' de ' + r.total + ' acertos';
-    $('r-segunda').classList.toggle('hidden', (aluno.tentativa || 1) >= MAX_TENT);
+    montarLiberacao('r-lib', aluno.tentativa || 1);
     show('tela-res');
   }
 })();
